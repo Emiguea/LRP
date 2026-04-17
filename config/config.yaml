@@ -1,0 +1,30 @@
+yolo:
+  model_path: models/yolov8n.pt
+  confidence_threshold: 0.5
+  iou_threshold: 0.45
+  device: cpu
+
+ocr:
+  language: ch
+  use_angle_cls: true
+  show_log: false
+  det_model_dir: null
+  rec_model_dir: null
+  cls_model_dir: null
+
+image:
+  resize_width: 640
+  resize_height: null
+  interpolation: INTER_AREA
+  enhance: true
+
+output:
+  save_crops: true
+  save_visualization: true
+  output_dir: outputs
+
+streamlit:
+  page_title: 车牌识别系统
+  page_icon: 🚗
+  layout: wide
+  initial_sidebar_state: expanded
