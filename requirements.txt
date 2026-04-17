@@ -1,25 +1,28 @@
 # 深度学习框架
-torch>=2.0.0
-torchvision>=0.15.0
+torch>=2.0.0,<3.0.0
+torchvision>=0.15.0,<1.0.0
 
 # YOLOv8目标检测
-ultralytics>=8.0.0
+ultralytics>=8.0.0,<9.0.0
 
-# PaddleOCR文字识别
-paddlepaddle>=2.5.0
-paddleocr>=2.7.0
+# PaddleOCR文字识别 - 使用特定版本避免Gradio冲突
+paddlepaddle>=2.5.0,<3.0.0
+paddleocr>=2.7.0,<3.0.0
 
 # 图像处理
-opencv-python>=4.8.0
-opencv-contrib-python>=4.8.0
-numpy>=1.24.0
-pillow>=10.0.0
+opencv-python>=4.8.0,<5.0.0
+opencv-contrib-python>=4.8.0,<5.0.0
+numpy>=1.24.0,<2.0.0
+pillow>=10.0.0,<11.0.0
 
-# Web界面
-streamlit>=1.28.0
+# Web界面 - 确保Streamlit版本
+streamlit>=1.28.0,<2.0.0
 
 # 配置文件
-pyyaml>=6.0
+pyyaml>=6.0,<7.0
 
 # 可视化
-matplotlib>=3.7.0
+matplotlib>=3.7.0,<4.0.0
+
+# 避免Gradio依赖冲突（如果PaddleOCR自动安装）
+gradio>=4.0.0,<5.0.0
