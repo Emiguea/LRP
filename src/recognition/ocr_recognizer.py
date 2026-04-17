@@ -42,8 +42,7 @@ class OCRRecognizer:
     ) -> PaddleOCR:
         ocr_kwargs = {
             'lang': self.language,
-            'use_angle_cls': self.use_angle_cls,
-            'show_log': self.show_log
+            'use_angle_cls': self.use_angle_cls
         }
         
         if det_model_dir:
@@ -53,7 +52,15 @@ class OCRRecognizer:
         if cls_model_dir:
             ocr_kwargs['cls_model_dir'] = cls_model_dir
         
-        return PaddleOCR(**ocr_kwargs)
+        try:
+            ocr_kwargs['show_log'] = self.show_log
+            return PaddleOCR(**ocr_kwargs)
+        except TypeError as e:
+            if 'show_log' in str(e):
+                del ocr_kwargs['show_log']
+                return PaddleOCR(**ocr_kwargs)
+            else:
+                raise e
     
     def recognize(
         self,

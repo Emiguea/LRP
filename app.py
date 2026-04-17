@@ -5,11 +5,56 @@ from PIL import Image
 import io
 import os
 import sys
+import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from src import LicensePlatePipeline
-from src.utils import Config, convert_to_rgb
+
+def check_dependencies():
+    missing = []
+    
+    try:
+        import ultralytics
+        st.session_state['ultralytics_available'] = True
+    except ImportError:
+        st.session_state['ultralytics_available'] = False
+        missing.append('ultralytics (YOLOv8)')
+    
+    try:
+        from paddleocr import PaddleOCR
+        st.session_state['paddleocr_available'] = True
+    except ImportError:
+        st.session_state['paddleocr_available'] = False
+        missing.append('paddleocr')
+    
+    try:
+        import paddle
+        st.session_state['paddle_available'] = True
+    except ImportError:
+        st.session_state['paddle_available'] = False
+        missing.append('paddlepaddle')
+    
+    return missing
+
+
+def get_installation_help():
+    return """
+### 安装依赖
+
+请使用以下命令安装缺失的依赖：
+
+```bash
+# 使用国内镜像源安装（推荐）
+pip install ultralytics -i http://mirrors.aliyun.com/pypi/simple/ --trusted-host mirrors.aliyun.com
+pip install paddlepaddle paddleocr -i http://mirrors.aliyun.com/pypi/simple/ --trusted-host mirrors.aliyun.com
+```
+
+或使用官方源：
+
+```bash
+pip install ultralytics paddlepaddle paddleocr
+```
+"""
 
 
 st.set_page_config(
@@ -23,13 +68,24 @@ st.set_page_config(
 @st.cache_resource
 def load_pipeline():
     try:
+        from src import LicensePlatePipeline
+        
         pipeline = LicensePlatePipeline(
             config_path=os.path.join('config', 'config.yaml')
         )
-        return pipeline
+        return pipeline, None
+    except ImportError as e:
+        error_msg = f"依赖缺失: {str(e)}"
+        return None, error_msg
+    except TypeError as e:
+        if 'show_log' in str(e):
+            error_msg = f"PaddleOCR 版本兼容性问题: {str(e)}\n\n提示：已修复 show_log 参数问题，请尝试重新运行。"
+        else:
+            error_msg = f"参数错误: {str(e)}"
+        return None, error_msg
     except Exception as e:
-        st.error(f"Failed to initialize pipeline: {e}")
-        return None
+        error_msg = f"初始化失败: {str(e)}\n\n{traceback.format_exc()}"
+        return None, error_msg
 
 
 def main():
@@ -38,11 +94,23 @@ def main():
     基于深度学习的车牌识别系统，使用YOLOv8进行车牌检测，PaddleOCR进行文字识别。
     """)
     
-    pipeline = load_pipeline()
+    missing_deps = check_dependencies()
+    
+    if missing_deps:
+        st.error(f"⚠️ 检测到缺失依赖: {', '.join(missing_deps)}")
+        with st.expander("查看安装帮助", expanded=True):
+            st.markdown(get_installation_help())
+        st.stop()
+    
+    pipeline, error_msg = load_pipeline()
     
     if pipeline is None:
-        st.error("Pipeline initialization failed. Please check the configuration.")
-        return
+        st.error(f"❌ 管道初始化失败: {error_msg}")
+        with st.expander("查看详细错误信息", expanded=True):
+            st.markdown(get_installation_help())
+        st.stop()
+    
+    from src.utils import convert_to_rgb
     
     with st.sidebar:
         st.header("⚙️ 系统设置")
