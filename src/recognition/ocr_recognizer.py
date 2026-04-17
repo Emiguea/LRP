@@ -55,8 +55,8 @@ class OCRRecognizer:
         try:
             ocr_kwargs['show_log'] = self.show_log
             return PaddleOCR(**ocr_kwargs)
-        except TypeError as e:
-            if 'show_log' in str(e):
+        except (TypeError, ValueError) as e:
+            if 'show_log' in str(e) or '未知参数' in str(e):
                 del ocr_kwargs['show_log']
                 return PaddleOCR(**ocr_kwargs)
             else:
