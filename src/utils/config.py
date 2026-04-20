@@ -1,5 +1,6 @@
 import os
 import yaml
+import copy
 from typing import Dict, Any, Optional
 
 
@@ -39,7 +40,7 @@ class Config:
     }
     
     def __init__(self, config_path: Optional[str] = None):
-        self.config = self._default_config.copy()
+        self.config = copy.deepcopy(self._default_config)
         
         if config_path and os.path.exists(config_path):
             self._load_from_file(config_path)
@@ -85,19 +86,19 @@ class Config:
         return value
     
     def get_yolo_config(self) -> Dict[str, Any]:
-        return self.config.get('yolo', {}).copy()
+        return copy.deepcopy(self.config.get('yolo', {}))
     
     def get_ocr_config(self) -> Dict[str, Any]:
-        return self.config.get('ocr', {}).copy()
+        return copy.deepcopy(self.config.get('ocr', {}))
     
     def get_image_config(self) -> Dict[str, Any]:
-        return self.config.get('image', {}).copy()
+        return copy.deepcopy(self.config.get('image', {}))
     
     def get_output_config(self) -> Dict[str, Any]:
-        return self.config.get('output', {}).copy()
+        return copy.deepcopy(self.config.get('output', {}))
     
     def get_streamlit_config(self) -> Dict[str, Any]:
-        return self.config.get('streamlit', {}).copy()
+        return copy.deepcopy(self.config.get('streamlit', {}))
     
     def update(self, key: str, value: Any) -> None:
         keys = key.split('.')
@@ -119,4 +120,4 @@ class Config:
     
     @property
     def full_config(self) -> Dict[str, Any]:
-        return self.config.copy()
+        return copy.deepcopy(self.config)
