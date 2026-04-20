@@ -141,6 +141,42 @@ def main():
             help="对检测到的车牌区域进行增强处理"
         )
         
+        enable_deskew = st.checkbox(
+            "倾斜矫正",
+            value=True,
+            help="启用倾斜车牌自动检测和透视变换矫正"
+        )
+        
+        if enable_deskew:
+            deskew_method = st.selectbox(
+                "矫正方法",
+                options=['auto', 'hough', 'contour'],
+                index=0,
+                help="""
+                - auto: 自动选择最佳方法
+                - hough: 基于霍夫变换检测角度
+                - contour: 基于轮廓检测角度
+                """
+            )
+            
+            output_width = st.slider(
+                "输出宽度",
+                min_value=100,
+                max_value=400,
+                value=200,
+                step=10,
+                help="矫正后车牌图像的宽度"
+            )
+            
+            output_height = st.slider(
+                "输出高度",
+                min_value=30,
+                max_value=150,
+                value=60,
+                step=5,
+                help="矫正后车牌图像的高度"
+            )
+        
         st.markdown("---")
         
         st.subheader("关于系统")
@@ -205,7 +241,12 @@ def main():
                         result = pipeline.process_image(
                             image_array,
                             save_output=False,
-                            return_visualization=True
+                            return_visualization=True,
+                            enable_deskew=enable_deskew if 'enable_deskew' in locals() else True,
+                            deskew_output_size=(
+                                output_width if 'output_width' in locals() else 200,
+                                output_height if 'output_height' in locals() else 60
+                            )
                         )
                         
                         if result['success']:
@@ -248,22 +289,62 @@ def main():
                                 
                                 for i, plate in enumerate(result['plates'], 1):
                                     with st.expander(f"车牌 {i}: {plate['plate_text']}", expanded=True):
-                                        plate_col1, plate_col2 = st.columns([1, 2])
+                                        deskew_info = plate.get('deskew_info', {})
+                                        has_corrected = plate.get('corrected_plate') is not None
                                         
-                                        with plate_col1:
-                                            if plate['plate_crop'] is not None:
-                                                crop_rgb = convert_to_rgb(plate['plate_crop'])
-                                                st.image(
-                                                    crop_rgb,
-                                                    caption="车牌区域",
-                                                    use_container_width=True
-                                                )
+                                        if has_corrected:
+                                            plate_col1, plate_col2, plate_col3 = st.columns([1, 1, 1])
+                                            
+                                            with plate_col1:
+                                                if plate['plate_crop'] is not None:
+                                                    crop_rgb = convert_to_rgb(plate['plate_crop'])
+                                                    st.image(
+                                                        crop_rgb,
+                                                        caption="原始车牌区域",
+                                                        use_container_width=True
+                                                    )
+                                            
+                                            with plate_col2:
+                                                corrected_plate = plate.get('corrected_plate')
+                                                if corrected_plate is not None and corrected_plate.size > 0:
+                                                    corrected_rgb = convert_to_rgb(corrected_plate)
+                                                    st.image(
+                                                        corrected_rgb,
+                                                        caption="矫正后车牌",
+                                                        use_container_width=True
+                                                    )
+                                            
+                                            with plate_col3:
+                                                st.write(f"**识别结果:** `{plate['plate_text']}`")
+                                                st.write(f"**检测置信度:** {plate['confidence']['detection']:.2%}")
+                                                st.write(f"**识别置信度:** {plate['confidence']['recognition']:.2%}")
+                                                
+                                                detected_angle = deskew_info.get('detected_angle', 0)
+                                                if deskew_info.get('rotation_applied', False):
+                                                    st.info(f"🔄 检测到倾斜角度: {detected_angle:.2f}°")
+                                                if deskew_info.get('perspective_applied', False):
+                                                    st.success("✅ 已应用透视变换矫正")
+                                        else:
+                                            plate_col1, plate_col2 = st.columns([1, 2])
+                                            
+                                            with plate_col1:
+                                                if plate['plate_crop'] is not None:
+                                                    crop_rgb = convert_to_rgb(plate['plate_crop'])
+                                                    st.image(
+                                                        crop_rgb,
+                                                        caption="车牌区域",
+                                                        use_container_width=True
+                                                    )
+                                            
+                                            with plate_col2:
+                                                st.write(f"**识别结果:** `{plate['plate_text']}`")
+                                                st.write(f"**检测置信度:** {plate['confidence']['detection']:.2%}")
+                                                st.write(f"**识别置信度:** {plate['confidence']['recognition']:.2%}")
+                                                st.write(f"**位置:** {plate['detection_bbox']}")
                                         
-                                        with plate_col2:
-                                            st.write(f"**识别结果:** `{plate['plate_text']}`")
-                                            st.write(f"**检测置信度:** {plate['confidence']['detection']:.2%}")
-                                            st.write(f"**识别置信度:** {plate['confidence']['recognition']:.2%}")
-                                            st.write(f"**位置:** {plate['detection_bbox']}")
+                                        if deskew_info:
+                                            with st.expander("🔧 矫正详细信息", expanded=False):
+                                                st.json(deskew_info)
                             else:
                                 st.warning("未能识别到任何车牌文字")
                             
@@ -341,7 +422,8 @@ def main():
                             
                             result = pipeline.process_video_frame(
                                 frame,
-                                resize_width=640
+                                resize_width=640,
+                                enable_deskew=enable_deskew if 'enable_deskew' in locals() else True
                             )
                             
                             last_result = result

@@ -55,7 +55,9 @@ class LicensePlatePipeline:
         self,
         image: np.ndarray,
         save_output: bool = False,
-        return_visualization: bool = True
+        return_visualization: bool = True,
+        enable_deskew: bool = True,
+        deskew_output_size: Tuple[int, int] = (200, 60)
     ) -> Dict[str, Any]:
         if image is None or image.size == 0:
             raise ValueError("Invalid input image")
@@ -73,19 +75,52 @@ class LicensePlatePipeline:
         recognition_timer = Timer('Recognition')
         recognition_timer.__enter__()
         
-        all_recognitions = []
+        all_recognizations = []
         recognized_plates = []
+        deskew_info_list = []
         
         for detection in detections:
             plate_crop = detection['crop']
             
             if plate_crop is not None and plate_crop.size > 0:
-                enhanced_plate = self.image_processor.preprocess_license_plate(
-                    plate_crop,
-                    enhance=self.config.get('image.enhance', True)
-                )
+                deskew_info = {}
+                processed_plate = plate_crop
                 
-                recognitions = self.recognizer.recognize(enhanced_plate)
+                if enable_deskew:
+                    try:
+                        corrected_plate, correction_info = self.image_processor.deskew_and_correct(
+                            plate_crop,
+                            enhance=self.config.get('image.enhance', True),
+                            output_size=deskew_output_size
+                        )
+                        
+                        if corrected_plate.size > 0:
+                            processed_plate = corrected_plate
+                            deskew_info = correction_info
+                            deskew_info['original_crop_shape'] = plate_crop.shape
+                            deskew_info['corrected_crop_shape'] = corrected_plate.shape
+                        else:
+                            deskew_info['error'] = 'Corrected plate is empty'
+                            processed_plate = self.image_processor.preprocess_license_plate(
+                                plate_crop,
+                                enhance=self.config.get('image.enhance', True)
+                            )
+                    except Exception as e:
+                        deskew_info['error'] = str(e)
+                        processed_plate = self.image_processor.preprocess_license_plate(
+                            plate_crop,
+                            enhance=self.config.get('image.enhance', True)
+                        )
+                else:
+                    processed_plate = self.image_processor.preprocess_license_plate(
+                        plate_crop,
+                        enhance=self.config.get('image.enhance', True)
+                    )
+                    deskew_info['enabled'] = False
+                
+                deskew_info_list.append(deskew_info)
+                
+                recognitions = self.recognizer.recognize(processed_plate)
                 
                 for recog in recognitions:
                     recog_bbox = recog['bbox']
@@ -102,8 +137,9 @@ class LicensePlatePipeline:
                     adjusted_recog['bbox'] = adjusted_bbox
                     adjusted_recog['original_crop_bbox'] = recog_bbox
                     adjusted_recog['plate_index'] = len(recognized_plates)
+                    adjusted_recog['deskew_info'] = deskew_info
                     
-                    all_recognitions.append(adjusted_recog)
+                    all_recognizations.append(adjusted_recog)
                     
                     recognized_plates.append({
                         'plate_text': recog['text'],
@@ -113,7 +149,9 @@ class LicensePlatePipeline:
                         },
                         'detection_bbox': detection['bbox'],
                         'recognition_bbox': adjusted_bbox,
-                        'plate_crop': plate_crop
+                        'plate_crop': plate_crop,
+                        'corrected_plate': processed_plate if enable_deskew else plate_crop,
+                        'deskew_info': deskew_info
                     })
         
         recognition_timer.__exit__()
@@ -122,7 +160,7 @@ class LicensePlatePipeline:
         visualization = None
         if return_visualization:
             visualization = self.image_processor.visualize_full_result(
-                image, detections, all_recognitions
+                image, detections, all_recognizations
             )
         
         output_dir = self.output_config.get('output_dir', 'outputs')
@@ -141,14 +179,25 @@ class LicensePlatePipeline:
                         f'plate_{i}_{detection["confidence"]:.2f}_{timestamp}'
                     )
                     self.image_processor.save_image(crop_path, plate_crop)
+                    
+                    if i < len(recognized_plates):
+                        corrected_plate = recognized_plates[i].get('corrected_plate')
+                        if corrected_plate is not None:
+                            corrected_path = os.path.join(
+                                output_dir, 'corrected', 
+                                f'corrected_{i}_{timestamp}'
+                            )
+                            self.image_processor.save_image(corrected_path, corrected_plate)
         
         result = {
             'success': True,
             'num_plates_detected': len(detections),
             'num_plates_recognized': len(recognized_plates),
             'detections': detections,
-            'recognitions': all_recognitions,
+            'recognitions': all_recognizations,
             'plates': recognized_plates,
+            'deskew_info': deskew_info_list,
+            'enable_deskew': enable_deskew,
             'visualization': visualization,
             'processing_time': {
                 'total': overall_timer.elapsed,
@@ -167,7 +216,9 @@ class LicensePlatePipeline:
         self,
         image_path: str,
         save_output: bool = False,
-        return_visualization: bool = True
+        return_visualization: bool = True,
+        enable_deskew: bool = True,
+        deskew_output_size: Tuple[int, int] = (200, 60)
     ) -> Dict[str, Any]:
         if not os.path.exists(image_path):
             raise FileNotFoundError(f"Image file not found: {image_path}")
@@ -177,7 +228,9 @@ class LicensePlatePipeline:
         result = self.process_image(
             image,
             save_output=save_output,
-            return_visualization=return_visualization
+            return_visualization=return_visualization,
+            enable_deskew=enable_deskew,
+            deskew_output_size=deskew_output_size
         )
         
         result['image_path'] = image_path
@@ -187,7 +240,8 @@ class LicensePlatePipeline:
     def process_video_frame(
         self,
         frame: np.ndarray,
-        resize_width: Optional[int] = None
+        resize_width: Optional[int] = None,
+        enable_deskew: bool = True
     ) -> Dict[str, Any]:
         if resize_width:
             frame = self.image_processor.resize(frame, width=resize_width)
@@ -195,7 +249,8 @@ class LicensePlatePipeline:
         return self.process_image(
             frame,
             save_output=False,
-            return_visualization=True
+            return_visualization=True,
+            enable_deskew=enable_deskew
         )
     
     def update_detection_parameters(
