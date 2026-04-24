@@ -197,24 +197,30 @@ class SafeConfigValidator:
         else:
             types = (schema.config_type,)
         
+        if isinstance(value, bool):
+            if bool not in types:
+                if float in types or int in types:
+                    return False, f"{key_path}: 期望数值类型，实际是布尔值 '{value}'。注意: bool 不会被自动转换为 int/float", value
+                return False, f"{key_path}: 期望类型 {cls._type_name(schema.config_type)}，实际类型 bool", value
+        
         if not isinstance(value, tuple(types)):
             if isinstance(None, tuple(types)) and value is None:
                 pass
-            elif schema.config_type == float and isinstance(value, int):
+            elif schema.config_type == float and isinstance(value, int) and not isinstance(value, bool):
                 value = float(value)
             else:
-                return False, f"{key_path}: 期望类型 {schema.config_type.__name__ if not isinstance(schema.config_type, tuple) else str(schema.config_type)}，实际类型 {type(value).__name__}", value
+                return False, f"{key_path}: 期望类型 {cls._type_name(schema.config_type)}，实际类型 {type(value).__name__}", value
         
         if schema.allowed_values is not None:
             if value not in schema.allowed_values:
                 return False, f"{key_path}: 值 '{value}' 不在允许列表 {schema.allowed_values} 中", value
         
         if schema.min_value is not None:
-            if isinstance(value, (int, float)) and value < schema.min_value:
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and value < schema.min_value:
                 return False, f"{key_path}: 值 {value} 小于最小值 {schema.min_value}", value
         
         if schema.max_value is not None:
-            if isinstance(value, (int, float)) and value > schema.max_value:
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and value > schema.max_value:
                 return False, f"{key_path}: 值 {value} 大于最大值 {schema.max_value}", value
         
         if isinstance(value, str) and len(value) > cls.MAX_STRING_LENGTH:
@@ -226,6 +232,18 @@ class SafeConfigValidator:
                 return False, f"{key_path}: {msg}", value
         
         return True, "", value
+    
+    @staticmethod
+    def _type_name(config_type: Union[type, Tuple[type, ...]]) -> str:
+        if isinstance(config_type, tuple):
+            names = []
+            for t in config_type:
+                if t is type(None):
+                    names.append('None')
+                else:
+                    names.append(t.__name__)
+            return ' 或 '.join(names)
+        return config_type.__name__
     
     @classmethod
     def validate_section(cls, section_data: Dict, schema: Dict[str, ConfigSchema], section_name: str) -> Tuple[Dict, List[str]]:
@@ -250,15 +268,31 @@ class SafeConfigValidator:
             if is_valid:
                 validated[key] = validated_value
             else:
-                errors.append(error_msg)
+                if value_schema.default_value is not None:
+                    detailed_error = (
+                        f"{key_path}: 配置验证失败！"
+                        f"用户值: {repr(value)} -> 已忽略，使用默认值: {repr(value_schema.default_value)}。"
+                        f"错误原因: {error_msg}"
+                    )
+                else:
+                    detailed_error = (
+                        f"{key_path}: 配置验证失败！"
+                        f"用户值: {repr(value)} -> 已忽略（无默认值可用）。"
+                        f"错误原因: {error_msg}"
+                    )
+                errors.append(detailed_error)
                 if value_schema.default_value is not None:
                     validated[key] = value_schema.default_value
         
         for key, value_schema in schema.items():
             if key not in validated and value_schema.required:
-                errors.append(f"{section_name}.{key}: 缺少必需的配置项")
                 if value_schema.default_value is not None:
+                    errors.append(
+                        f"{section_name}.{key}: 缺少必需配置项，使用默认值: {repr(value_schema.default_value)}"
+                    )
                     validated[key] = value_schema.default_value
+                else:
+                    errors.append(f"{section_name}.{key}: 缺少必需配置项，且无默认值可用")
         
         return validated, errors
     
