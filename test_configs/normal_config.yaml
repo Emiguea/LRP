@@ -1,0 +1,6 @@
+
+yolo:
+  confidence_threshold: 0.7
+  device: cuda
+ocr:
+  language: ch
